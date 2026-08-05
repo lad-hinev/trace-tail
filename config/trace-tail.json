@@ -1,0 +1,11 @@
+{
+  "max_message": 72,
+  "level_width": 5,
+  "event_width": 13,
+  "level_aliases": {
+    "warning": "WARN",
+    "err": "ERROR",
+    "error": "ERROR"
+  },
+  "ssh_aliases": ["bastion", "edge", "buildbox", "jump"]
+}
