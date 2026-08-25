@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# trace-tail: pretty-print JSONL traces without jq.
+set -u
+
+ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+. "$ROOT_DIR/lib/render.sh"
+. "$ROOT_DIR/lib/ssh_events.sh"
+
+FILE=""
+RAW=0
+
+usage() {
+  cat <<'EOF'
+usage: trace-tail [options] [file]
+
+  -f, --file PATH   read traces from PATH instead of stdin
+  -r, --raw         print the original JSONL line
+  -h, --help        show this message
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -f|--file) FILE=${2:-}; shift 2 ;;
+    -r|--raw) RAW=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    -*) printf 'trace-tail: unknown option %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) FILE=$1; shift ;;
+  esac
+done
+
+if [ -n "$FILE" ]; then
+  if [ ! -r "$FILE" ]; then
+    printf 'trace-tail: cannot read %s\n' "$FILE" >&2
+    exit 1
+  fi
+  exec 3<"$FILE"
+else
+  exec 3<&0
+fi
+
+while IFS= read -r line <&3; do
+  [ -n "$line" ] || continue
+  if [ "$RAW" -eq 1 ]; then
+    printf '%s\n' "$line"
+  else
+    tt_render_line "$line"
+  fi
+done
+
+exit 0
