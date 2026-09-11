@@ -6,28 +6,47 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 . "$ROOT_DIR/lib/render.sh"
 . "$ROOT_DIR/lib/ssh_events.sh"
 
+CONFIG="$ROOT_DIR/config/trace-tail.json"
 FILE=""
+MIN_LEVEL=""
+LIMIT=0
 RAW=0
 
 usage() {
   cat <<'EOF'
 usage: trace-tail [options] [file]
 
-  -f, --file PATH   read traces from PATH instead of stdin
-  -r, --raw         print the original JSONL line
-  -h, --help        show this message
+  -f, --file PATH     read traces from PATH instead of stdin
+  -l, --level LEVEL   only print rows at LEVEL or above
+  -n, --limit N       stop after N rows
+  -c, --config PATH   alternate config file
+  -r, --raw           print the original JSONL line
+  -h, --help          show this message
 EOF
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -f|--file) FILE=${2:-}; shift 2 ;;
+    -l|--level) MIN_LEVEL=${2:-}; shift 2 ;;
+    -n|--limit) LIMIT=${2:-0}; shift 2 ;;
+    -c|--config) CONFIG=${2:-$CONFIG}; shift 2 ;;
     -r|--raw) RAW=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) printf 'trace-tail: unknown option %s\n' "$1" >&2; usage >&2; exit 2 ;;
     *) FILE=$1; shift ;;
   esac
 done
+
+case "$LIMIT" in
+  ''|*[!0-9]*) printf 'trace-tail: --limit needs a number\n' >&2; exit 2 ;;
+esac
+
+WIDTH=$(tt_config_number "$CONFIG" max_message 72)
+MIN_RANK=0
+if [ -n "$MIN_LEVEL" ]; then
+  MIN_RANK=$(tt_level_rank "$MIN_LEVEL")
+fi
 
 if [ -n "$FILE" ]; then
   if [ ! -r "$FILE" ]; then
@@ -39,13 +58,27 @@ else
   exec 3<&0
 fi
 
+printed=0
+skipped=0
 while IFS= read -r line <&3; do
   [ -n "$line" ] || continue
+  if [ "$RAW" -eq 0 ] && [ "$MIN_RANK" -gt 0 ]; then
+    rank=$(tt_level_rank "$(tt_level_name "$(tt_field "$line" level)")")
+    if [ "$rank" -lt "$MIN_RANK" ]; then
+      skipped=$((skipped + 1))
+      continue
+    fi
+  fi
   if [ "$RAW" -eq 1 ]; then
     printf '%s\n' "$line"
   else
-    tt_render_line "$line"
+    tt_render_line "$line" "$WIDTH"
+  fi
+  printed=$((printed + 1))
+  if [ "$LIMIT" -gt 0 ] && [ "$printed" -ge "$LIMIT" ]; then
+    break
   fi
 done
 
+printf '%d rows printed, %d filtered\n' "$printed" "$skipped" >&2
 exit 0
